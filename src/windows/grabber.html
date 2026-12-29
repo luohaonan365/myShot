@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"><title>grabber</title>  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<script>
+// 隐藏渲染器：按 sourceId 采集单个窗口
+window.api.onGrabberInit(async ({ sourceId }) => {
+  try {
+    // 具体抓到哪个窗口由主进程的 setDisplayMediaRequestHandler 决定
+    const stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: true });
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    await video.play();
+    await new Promise((r) => setTimeout(r, 180));
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth || 1;
+    c.height = video.videoHeight || 1;
+    c.getContext('2d').drawImage(video, 0, 0);
+    const dataURL = c.toDataURL('image/png');
+    stream.getTracks().forEach((t) => t.stop());
+    window.api.grabberResult({ dataURL, width: c.width, height: c.height });
+  } catch (e) {
+    window.api.grabberResult(null);
+  }
+});
+</script>
+</body>
+</html>

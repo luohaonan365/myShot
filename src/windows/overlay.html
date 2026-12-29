@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' myshot-raw:">
+<title>myShot 截图</title>
+<link rel="stylesheet" href="overlay.css">
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+  <!-- 变暗层 + 选区挖洞 -->
+  <canvas id="base"></canvas>
+  <!-- 标注 / 控制点 / 尺寸标签 / 放大镜 -->
+  <canvas id="anno"></canvas>
+
+  <div id="sizeTag" class="size-tag hidden"></div>
+  <div id="selbar" class="selbar hidden"></div>
+  <div id="selstrip" class="selstrip hidden"></div>
+  <div id="hint" class="hint"></div>
+  <div id="toolbar" class="toolbar hidden"></div>
+  <div id="popover" class="popover hidden"></div>
+  <textarea id="textInput" class="text-input hidden" spellcheck="false"></textarea>
+  <div id="toast" class="toast hidden"></div>
+  <div id="tip" class="tip hidden"></div>
+  <div id="windowPicker" class="window-picker hidden"></div>
+  <script src="overlay.js"></script>
+</body>
+</html>

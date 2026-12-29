@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
+<title>OCR 识别结果</title>
+<style>
+  :root { --bg:#F7F7F8; --panel:#fff; --text:#1d1d1f; --sub:#6e6e73; --line:rgba(0,0,0,.09); --accent:#0A84FF; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1E1E1F; --panel:#2A2A2C; --text:#F2F2F2; --sub:#9a9a9e; --line:rgba(255,255,255,.1); --accent:#0A84FF; }
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,"PingFang SC",sans-serif;
+    font-size:12.5px; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:12.5px; font-weight:600; flex:1; }
+  header small { color:var(--sub); font-size:11px; }
+  .btn { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px;
+    padding:4px 10px; height:25px; cursor:default; }
+  .btn:hover { filter:brightness(.97); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  #body { flex:1; display:flex; gap:12px; padding:12px 14px; min-height:0; }
+  /* 缩略图按内容高度收缩（align-self），否则会撑满整个左栏、
+     下面留一大块空背景，看着像图片被截断了 */
+  #thumb {
+    width:132px; flex:none; border-radius:7px; overflow:hidden; border:1px solid var(--line);
+    align-self:flex-start; max-height:100%;
+    background:repeating-conic-gradient(#0000000d 0% 25%, transparent 0% 50%) 50%/12px 12px;
+    display:flex; align-items:center; justify-content:center;
+  }
+  #thumb img { max-width:100%; max-height:100%; object-fit:contain; display:block; }
+  #text { flex:1; resize:none; font:12.5px/1.6 ui-monospace, "SF Mono", Menlo, "PingFang SC", monospace;
+    color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:9px 11px; outline:none; }
+  #text:focus { border-color:var(--accent); }
+  footer { display:flex; align-items:center; gap:8px; padding:10px 14px; border-top:1px solid var(--line); }
+  footer .spacer { flex:1; }
+  .chk { display:flex; align-items:center; gap:5px; color:var(--sub); font-size:11.5px; }
+  .chk input { accent-color:var(--accent); }
+</style>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+  <header>
+    <h1>OCR 识别结果</h1>
+    <small id="stats"></small>
+  </header>
+  <div id="body">
+    <div id="thumb"><img id="thumbImg" alt=""></div>
+    <textarea id="text" spellcheck="false" placeholder="未识别到文字"></textarea>
+  </div>
+  <footer>
+    <label class="chk"><input type="checkbox" id="nowrap" checked>识别文本取消换行</label>
+    <div class="spacer"></div>
+    <button class="btn" id="translate">翻译</button>
+    <button class="btn primary" id="copy">拷贝文字</button>
+  </footer>
+<script>
+const ipc = window.api;
+let raw = '';
+let image = '';
+
+ipc.onOcrInit(({ text, dataURL }) => {
+  raw = text || '';
+  image = dataURL || '';
+  document.getElementById('thumbImg').src = image;
+  document.getElementById('stats').textContent = raw ? `${raw.replace(/\s/g, '').length} 字` : '未识别到文字';
+  if (!raw) document.getElementById('text').placeholder = '这张图里没找到可识别的文字，换个区域再试一次。';
+  render();
+});
+
+function render() {
+  const nowrap = document.getElementById('nowrap').checked;
+  const v = nowrap ? raw.replace(/\n+/g, ' ') : raw;
+  document.getElementById('text').value = v;
+}
+
+document.getElementById('nowrap').onchange = render;
+async function doCopy() {
+  await ipc.ocrCopy(document.getElementById('text').value);
+  const b = document.getElementById('copy');
+  const old = b.textContent;
+  b.textContent = '已拷贝';
+  b.disabled = true;
+  setTimeout(() => { b.textContent = old === '已拷贝' ? '拷贝文字' : old; b.disabled = false; }, 900);
+}
+document.getElementById('copy').onclick = doCopy;
+document.getElementById('translate').onclick = () => {
+  const t = document.getElementById('text').value.trim();
+  if (t) ipc.translateText(t);
+};
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') window.close();
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && document.activeElement.id !== 'text') {
+    e.preventDefault();
+    doCopy();
+  }
+});
+</script>
+</body>
+</html>

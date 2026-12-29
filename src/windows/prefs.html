@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
+<title>myShot 偏好设置</title>
+<style>
+  :root {
+    --bg: #ECECEC; --panel: #F7F7F7; --text: #1d1d1f; --sub: #6e6e73;
+    --line: rgba(0,0,0,.09); --field: #fff; --accent: #0A84FF; --hover: rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1E1E1F; --panel: #262628; --text: #F2F2F2; --sub: #9a9a9e;
+      --line: rgba(255,255,255,.1); --field: #303032; --accent: #0A84FF; --hover: rgba(255,255,255,.07);
+      --sel: rgba(255,255,255,.14);
+    }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    display: flex; background: var(--bg); color: var(--text); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    font-size: 12.5px; user-select: none; -webkit-user-select: none;
+  }
+  /* 侧栏 */
+  #side {
+    width: 168px; flex: none; padding: 14px 10px;
+    background: var(--panel); border-right: 1px solid var(--line);
+  }
+  .tab {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; border-radius: 7px; color: var(--text);
+    cursor: default; font-size: 12.5px; margin-bottom: 2px;
+  }
+  .tab:hover { background: var(--hover); }
+  /* 选中态跟系统设置一致：浅灰底 + 加粗，而不是蓝色按钮 */
+  .tab.on { background: var(--sel, rgba(0,0,0,.085)); color: var(--text); font-weight: 600; }
+  .tab.on .ico { opacity: 1; }
+  .tab .ico { width: 15px; height: 15px; opacity: .85; }
+  /* 内容 */
+  #body { flex: 1; overflow-y: auto; padding: 18px 24px 30px; }
+  .page { display: none; }
+  .page.on { display: block; }
+  h2 { font-size: 13px; font-weight: 600; margin: 2px 0 12px; }
+  .group {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 9px; padding: 4px 12px; margin-bottom: 16px;
+  }
+  .row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 0; border-bottom: 1px solid var(--line); min-height: 38px;
+  }
+  .row:last-child { border-bottom: none; }
+  .row .label { flex: 1; }
+  .row .label small { display: block; color: var(--sub); font-size: 11px; margin-top: 2px; line-height: 1.35; }
+  select, input[type="text"], input[type="number"] {
+    font: inherit; color: var(--text); background: var(--field);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; outline: none;
+    min-width: 96px; height: 26px;
+  }
+  select:focus, input:focus { border-color: var(--accent); }
+  input[type="color"] {
+    -webkit-appearance: none; border: 1px solid var(--line); border-radius: 6px;
+    width: 42px; height: 26px; padding: 2px; background: var(--field);
+  }
+  input[type="color"]::-webkit-color-swatch { border: none; border-radius: 4px; }
+  /* 开关 */
+  .sw { width: 38px; height: 22px; border-radius: 11px; background: rgba(120,120,128,.34); position: relative; cursor: default; transition: background .16s; flex: none; }
+  .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .16s; }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { transform: translateX(16px); }
+  /* 按钮 */
+  .btn {
+    font: inherit; color: var(--text); background: var(--field);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; height: 26px; cursor: default;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .path { color: var(--sub); font-size: 11px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 快捷键表 */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); font-weight: 400; }
+  th { color: var(--sub); font-size: 11px; }
+  tr:last-child td { border-bottom: none; }
+  .keycap {
+    display: inline-block; min-width: 74px; text-align: center;
+    padding: 3px 8px; border-radius: 5px;
+    background: var(--field); border: 1px solid var(--line);
+    font-variant-numeric: tabular-nums; cursor: default;
+  }
+  .keycap.rec { border-color: var(--accent); color: var(--accent); }
+  .keycap.err { border-color: #FF453A; color: #FF453A; }
+  /* 关于 */
+  .about { text-align: center; padding: 18px 0 8px; }
+  .about .logo { width: 64px; height: 64px; border-radius: 15px; margin: 0 auto 10px;
+    background: linear-gradient(160deg, #4B8DF8, #1F4FD8); display: grid; place-items: center; color: #fff; font-size: 26px; font-weight: 600; }
+  .about h1 { font-size: 16px; margin-bottom: 4px; }
+  .about p { color: var(--sub); font-size: 11.5px; }
+  .note { color: var(--sub); font-size: 11px; line-height: 1.6; margin-top: 10px; }
+  .foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 10px; background: rgba(10,132,255,.14); color: var(--accent); font-size: 10.5px; margin-left: 6px; }
+</style>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+  <div id="side">
+    <div class="tab on" data-tab="general">通用设置</div>
+    <div class="tab" data-tab="capture">截图</div>
+    <div class="tab" data-tab="annotate">标注</div>
+    <div class="tab" data-tab="save">保存 &amp; 动作</div>
+    <div class="tab" data-tab="keys">快捷键</div>
+    <div class="tab" data-tab="about">关于</div>
+  </div>
+
+  <div id="body">
+    <!-- 通用 -->
+    <div class="page on" id="page-general">
+      <h2>通用设置</h2>
+      <div class="group">
+        <div class="row"><div class="label">开机自启动<small>登录时自动运行（需打包后生效）</small></div><div class="sw" data-toggle="autoLaunch"></div></div>
+        <div class="row"><div class="label">隐藏菜单栏图标<small>隐藏后仅能用快捷键唤起</small></div><div class="sw" data-toggle="hideMenuBarIcon"></div></div>
+        <div class="row"><div class="label">截图时播放声效</div><div class="sw" data-toggle="playSound"></div></div>
+        <div class="row"><div class="label">截图时截取光标</div><div class="sw" data-toggle="captureCursor"></div></div>
+        <div class="row"><div class="label">显示截图光标辅助十字线</div><div class="sw" data-toggle="showCrosshair"></div></div>
+        <div class="row"><div class="label">截图时显示左下角提示</div><div class="sw" data-toggle="showTips"></div></div>
+        <div class="row"><div class="label">右键点击退出截图</div><div class="sw" data-toggle="rightClickExit"></div></div>
+        <div class="row"><div class="label">鼠标左键双击保存到剪切板</div><div class="sw" data-toggle="doubleClickToCopy"></div></div>
+      </div>
+    </div>
+
+    <!-- 截图 -->
+    <div class="page" id="page-capture">
+      <h2>截图</h2>
+      <div class="group">
+        <div class="row">
+          <div class="label">延时截图<small>按下延时快捷键后倒计时秒数</small></div>
+          <input type="number" min="0" max="20" step="1" data-num="delaySeconds" style="width:70px"> 秒
+        </div>
+        <div class="row">
+          <div class="label">预设尺寸<small>预设尺寸截图使用的宽 × 高（屏幕点）</small></div>
+          <input type="number" min="20" data-num="presetWidth" style="width:76px"> ×
+          <input type="number" min="20" data-num="presetHeight" style="width:76px">
+        </div>
+        <div class="row">
+          <div class="label">截图圆角<small>0 = 直角；只影响普通截图，带壳截图自带圆角</small></div>
+          <input type="number" min="0" max="60" step="1" data-num="shot.cornerRadius" style="width:70px"> px
+        </div>
+        <div class="row">
+          <div class="label">截图加投影<small>出图四周留白并带柔和阴影，发图更好看</small></div>
+          <div class="sw" data-toggle="shot.shadow"></div>
+        </div>
+        <div class="row">
+          <div class="label">先冻结再显示<small>开：遮罩出现即定格，所见即所得（多等约 0.25 秒）；关：先出实时画面，稍后定格</small></div>
+          <div class="sw" data-toggle="capture.freezeFirst"></div>
+        </div>
+        <div class="row">
+          <div class="label">带壳截图默认机型</div>
+          <select data-sel="shell.device">
+            <option value="macbook-pro-14">MacBook Pro 14"</option>
+            <option value="macbook-pro-16">MacBook Pro 16"</option>
+            <option value="macbook-air-13">MacBook Air 13"</option>
+            <option value="imac-24">iMac 24"</option>
+            <option value="iphone-15-pro">iPhone 15 Pro</option>
+            <option value="iphone-15">iPhone 15</option>
+            <option value="ipad-pro-11">iPad Pro 11"</option>
+            <option value="ipad-pro-13">iPad Pro 13"</option>
+          </select>
+        </div>
+      </div>
+      <h2>OCR</h2>
+      <div class="group">
+        <div class="row">
+          <div class="label">优先识别二维码<small>命中二维码时直接返回内容，不再做文字识别</small></div>
+          <div class="sw" data-toggle="ocr.qrFirst"></div>
+        </div>
+      </div>
+      <h2>图像</h2>
+      <div class="group">
+        <div class="row">
+          <div class="label">图片保存格式</div>
+          <select data-sel="format">
+            <option value="png">png</option>
+            <option value="jpg">jpg</option>
+            <option value="tiff">tiff</option>
+          </select>
+        </div>
+        <div class="row">
+          <div class="label">图片质量（jpg）</div>
+          <input type="number" min="0.1" max="1" step="0.05" data-num="quality" style="width:76px">
+        </div>
+      </div>
+    </div>
+
+    <!-- 标注 -->
+    <div class="page" id="page-annotate">
+      <h2>标注设置</h2>
+      <div class="group">
+        <div class="row"><div class="label">默认颜色</div><input type="color" data-color="annotate.color"></div>
+        <div class="row"><div class="label">线条粗细</div><input type="number" min="1" max="12" data-num="annotate.lineWidth" style="width:70px"> px</div>
+        <div class="row"><div class="label">文字字号</div><input type="number" min="8" max="72" data-num="annotate.fontSize" style="width:70px"> px</div>
+        <div class="row"><div class="label">默认添加阴影</div><div class="sw" data-toggle="annotate.shadow"></div></div>
+        <div class="row"><div class="label">矩形默认填充</div><div class="sw" data-toggle="annotate.fill"></div></div>
+      </div>
+      <h2>取色</h2>
+      <div class="group">
+        <div class="row">
+          <div class="label">默认色域标准</div>
+          <select data-sel="pick.space">
+            <option value="sRGB">sRGB</option>
+            <option value="P3">Display P3</option>
+            <option value="AdobeRGB">Adobe RGB</option>
+            <option value="GenericRGB">普通 RGB</option>
+          </select>
+        </div>
+        <div class="row">
+          <div class="label">显示原生值<small>取色提示里同时显示未转换的 RGB 数值</small></div>
+          <div class="sw" data-toggle="pick.showNative"></div>
+        </div>
+        <div class="row">
+          <div class="label">输出模板<small>_R / _G / _B 会被替换为数值，留空则复制 HEX</small></div>
+          <input type="text" data-text="pick.template" style="width:300px" spellcheck="false">
+        </div>
+      </div>
+      <h2>长截图</h2>
+      <div class="group">
+        <div class="row"><div class="label">抓帧间隔<small>毫秒；越小拼接越连贯，但过小会重复抓同一帧</small></div><input type="number" min="60" max="2000" step="10" data-num="scroll.interval" style="width:80px"> ms</div>
+      </div>
+      <h2>录屏</h2>
+      <div class="group">
+        <div class="row"><div class="label">帧率</div><input type="number" min="15" max="60" data-num="record.fps" style="width:70px"> fps</div>
+        <div class="row">
+          <div class="label">画质<small>影响码率，高画质文件更大</small></div>
+          <select data-sel="record.quality">
+            <option value="1">高</option>
+            <option value="0.75">中</option>
+            <option value="0.55">低（文件小）</option>
+          </select>
+        </div>
+        <div class="row">
+          <div class="label">输出分辨率<small>按比例缩放录制画面，4K 屏录长片段时很省空间</small></div>
+          <select data-sel="record.scale">
+            <option value="1">原尺寸</option>
+            <option value="0.75">75%</option>
+            <option value="0.5">50%</option>
+          </select>
+        </div>
+        <div class="row">
+          <div class="label">延时开录<small>按下录屏快捷键后倒计时若干秒再开始，方便切到要录的界面</small></div>
+          <input type="number" min="0" max="30" step="1" data-num="record.delay" style="width:70px"> 秒
+        </div>
+        <div class="row"><div class="label">录完自动打开<small>关闭时只在访达里定位文件</small></div><div class="sw" data-toggle="record.autoOpen"></div></div>
+        <div class="row"><div class="label">录制麦克风</div><div class="sw" data-toggle="record.mic"></div></div>
+        <div class="row"><div class="label">录制系统声音<small>需要先装虚拟声卡 BlackHole（免费开源）；没装时只录麦克风</small></div><div class="sw" data-toggle="record.systemAudio"></div></div>
+        <div class="row"><div class="label">保存为 MP4<small>录完自动转码，微信/QuickTime 可直接播放</small></div><div class="sw" data-toggle="record.convertMp4"></div></div>
+        <div class="row"><div class="label">保留原始 webm<small>转码成功后默认删除原始文件</small></div><div class="sw" data-toggle="record.keepWebm"></div></div>
+        <div class="row"><div class="label">高亮光标位置<small>录制时把光标画成一个圆环，方便演示时看清操作点</small></div><div class="sw" data-toggle="record.showCursor"></div></div>
+        <div class="row"><div class="label">显示摄像头<small>录制时在右下角显示摄像头浮层；首次使用会请求摄像头权限</small></div><div class="sw" data-toggle="record.camera.enabled"></div></div>
+        <div class="row"><div class="label">摄像头大小<small>浮层直径占画面短边的比例，0.08–0.45</small></div><input type="number" min="0.08" max="0.45" step="0.01" data-num="record.camera.size" style="width:70px"></div>
+        <div class="row"><div class="label">摄像头形状</div><select data-sel="record.camera.corner"><option value="circle">圆形</option><option value="rounded">圆角</option></select></div>
+        <div class="row"><div class="label">水平镜像<small>像照镜子一样左右翻转，更符合自拍习惯</small></div><div class="sw" data-toggle="record.camera.mirror"></div></div>
+        <div class="row"><div class="label">显示按键<small>录制时在画面左下角显示按键；首次开启需要「输入监控」授权</small></div><div class="sw" id="showKeys"></div></div>
+        <div class="row"><div class="label">同时显示按键数<small>最多保留几个键帽，超出的最早一个会消失</small></div><input type="number" min="1" max="6" step="1" data-num="record.keyMax" style="width:70px"> 个</div>
+        <div class="row"><div class="label">键帽大小</div><input type="number" min="28" max="96" step="2" data-num="record.keySize" style="width:70px"> px</div>
+        <div class="row"><div class="label">按键停留时间</div><input type="number" min="0.3" max="10" step="0.1" data-num="record.keyDelay" style="width:70px"> 秒</div>
+        <div class="row"><div class="label">只显示快捷键<small>只显示带 ⌘ / ⌃ / ⌥ / fn 的组合</small></div><div class="sw" data-toggle="record.keyOnlyShortcuts"></div></div>
+        <div class="row"><div class="label">不显示重复按键<small>按住不放产生的重复事件不刷新键帽</small></div><div class="sw" data-toggle="record.keyNoRepeat"></div></div>
+      </div>
+      <p class="note" id="keyPermHint" style="display:none">没有获得「输入监控」权限，按键浮层未开启。请按弹窗里的步骤，在系统设置 › 隐私与安全性 › 输入监控 中允许 myShot。</p>
+      <h2>贴图</h2>
+      <div class="group">
+        <div class="row"><div class="label">圆角大小</div><input type="number" min="0" max="40" data-num="pin.cornerRadius" style="width:70px"> px</div>
+        <div class="row"><div class="label">添加阴影</div><div class="sw" data-toggle="pin.shadow"></div></div>
+        <div class="row"><div class="label">显示悬浮按钮</div><div class="sw" data-toggle="pin.showButtons"></div></div>
+        <div class="row"><div class="label">双击贴图关闭窗口</div><div class="sw" data-toggle="pin.doubleClickToClose"></div></div>
+        <div class="row"><div class="label">新贴图仅显示在当前桌面<small>关闭则跟随到所有桌面与全屏应用之上</small></div><div class="sw" data-toggle="pin.singleDesktop"></div></div>
+      </div>
+    </div>
+
+    <!-- 保存 -->
+    <div class="page" id="page-save">
+      <h2>保存 &amp; 动作</h2>
+      <div class="group">
+        <div class="row">
+          <div class="label">完成时动作<small>点击工具栏「保存」时的默认行为</small></div>
+          <select data-sel="saveMethod">
+            <option value="ask">保存时选择路径</option>
+            <option value="file">保存至本地</option>
+            <option value="clipboard">保存至剪切板</option>
+            <option value="both">保存至本地和剪切板</option>
+            <option value="library">保存到贴图库</option>
+            <option value="app">保存并使用指定 App 打开</option>
+          </select>
+        </div>
+        <div class="row">
+          <div class="label">保存至文件时同时保存至剪切板</div>
+          <div class="sw" data-toggle="copyAfterSave"></div>
+        </div>
+        <div class="row">
+          <div class="label">图片保存路径</div>
+          <span class="path" id="dirText">—</span>
+          <button class="btn" id="pickDir">选择…</button>
+          <button class="btn" id="openDir">打开</button>
+        </div>
+        <div class="row">
+          <div class="label">「保存并使用」的 App<small>完成时动作选「保存并使用指定 App」时生效</small></div>
+          <span class="path" id="appText">未选择</span>
+          <button class="btn" id="pickApp">选择…</button>
+        </div>
+      </div>
+      <div class="foot"><button class="btn primary" id="saveNow">应用设置</button></div>
+    </div>
+
+    <!-- 快捷键 -->
+    <div class="page" id="page-keys">
+      <h2>全局快捷键</h2>
+      <div class="group" style="padding:6px 12px">
+        <table>
+          <thead><tr><th style="width:46%">功能</th><th>快捷键</th></tr></thead>
+          <tbody id="keyTable"></tbody>
+        </table>
+      </div>
+      <p class="note">点击快捷键后按下新的组合键即可修改，按 Esc 取消。若组合键被系统或其它应用占用，会以红色标出。</p>
+      <div class="foot">
+        <button class="btn" id="resetKeys">恢复默认快捷键</button>
+      </div>
+    </div>
+
+    <!-- 关于 -->
+    <div class="page" id="page-about">
+      <div class="about">
+        <div class="logo">i</div>
+        <h1>myShot</h1>
+        <p>截图 / 标注 / 贴图 / OCR / 取色 · 行为对齐 设计规范</p>
+        <p style="margin-top:6px" id="verText"></p>
+      </div>
+      <div class="group">
+        <div class="row"><div class="label">区域截图</div><span class="path">⌥A</span></div>
+        <div class="row"><div class="label">窗口截图</div><span class="path">⌥Z</span></div>
+        <div class="row"><div class="label">贴图库</div><span class="path">⌥F</span></div>
+        <div class="row"><div class="label">隐藏/显示全部贴图</div><span class="path">⌥H</span></div>
+      </div>
+      <p class="note">本应用为交互与视觉的独立实现实现，不含任何 通用视觉规范 原厂代码或资源。长截图、带壳截图、录屏/录音、MP4 转码均已实现；系统声音录制需额外安装虚拟声卡（BlackHole），当前版本仅录制麦克风。</p>
+    </div>
+  </div>
+
+<script>
+const ipc = window.api;
+const KEY_LABELS = [
+  ['area', '区域截图'], ['win', '窗口截图'], ['quick', '快速截图'],
+  ['lastArea', '上次区域截图'], ['preset', '预设尺寸截图'], ['delay', '延时截图'],
+  ['ocr', 'OCR 文字识别'], ['translate', '截图翻译'], ['togglePins', '隐藏/显示全部贴图'],
+  ['pinLibrary', '打开贴图库'], ['pastePin', '剪切板图片贴图'], ['shell', '带壳截图'],
+['record', '开始/停止录屏'], ['pause', '暂停/继续录屏'], ['audio', '开始录音'],
+  ['annotateRecord', '录制标注']
+];
+let S = null;
+let errors = [];
+let capturing = null;
+
+function getPath(obj, path) { return path.split('.').reduce((o, k) => (o || {})[k], obj); }
+function setPath(obj, path, v) {
+  const ks = path.split('.'); let o = obj;
+  for (let i = 0; i < ks.length - 1; i++) { o[ks[i]] = o[ks[i]] || {}; o = o[ks[i]]; }
+  o[ks[ks.length - 1]] = v;
+}
+
+ipc.onPrefsInit(({ settings, errors: errs }) => {
+  S = settings; errors = errs || [];
+  render();
+});
+ipc.onPrefsTab((tab) => switchTab(tab));
+
+function render() {
+  document.querySelectorAll('[data-toggle]').forEach((el) => {
+    el.classList.toggle('on', !!getPath(S, el.dataset.toggle));
+    el.onclick = async () => {
+      const v = !el.classList.contains('on');
+      el.classList.toggle('on', v);
+      setPath(S, el.dataset.toggle, v);
+      await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+    };
+  });
+  document.querySelectorAll('[data-num]').forEach((el) => {
+    el.value = getPath(S, el.dataset.num);
+    el.onchange = async () => {
+      const prev = getPath(S, el.dataset.num);
+      const raw = String(el.value).trim();
+      let v = raw === '' ? Number(prev) : Number(raw);
+      if (!Number.isFinite(v)) v = Number(prev) || 0;
+      const min = el.min === '' ? -Infinity : Number(el.min);
+      const max = el.max === '' ? Infinity : Number(el.max);
+      if (Number.isFinite(min)) v = Math.max(min, v);
+      if (Number.isFinite(max)) v = Math.min(max, v);
+      v = Math.round(v * 1000) / 1000;
+      el.value = v;                       // 越界/清空时把输入框拉回真实值
+      setPath(S, el.dataset.num, v);
+      await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+    };
+  });
+  document.querySelectorAll('[data-sel]').forEach((el) => {
+    el.value = getPath(S, el.dataset.sel);
+    el.onchange = async () => {
+      setPath(S, el.dataset.sel, el.value);
+      await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+    };
+  });
+  document.querySelectorAll('[data-text]').forEach((el) => {
+    el.value = getPath(S, el.dataset.text) || '';
+    el.onchange = async () => {
+      setPath(S, el.dataset.text, el.value);
+      await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+    };
+  });
+  document.querySelectorAll('[data-color]').forEach((el) => {
+    el.value = getPath(S, el.dataset.color) || '#FF3B30';
+    el.oninput = async () => {
+      setPath(S, el.dataset.color, el.value);
+      await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+    };
+  });
+  const showKeysEl = document.getElementById('showKeys');
+  if (showKeysEl) {
+    showKeysEl.classList.toggle('on', !!(S.record && S.record.showKeys));
+    showKeysEl.onclick = async () => {
+      const want = !showKeysEl.classList.contains('on');
+      if (want) {
+        showKeysEl.style.opacity = '.45';
+        const ok = await ipc.keyEnsureAccess();
+        showKeysEl.style.opacity = '';
+        if (!ok) {
+          document.getElementById('keyPermHint').style.display = 'block';
+          return;
+        }
+      }
+      showKeysEl.classList.toggle('on', want);
+      S.record = S.record || {};
+      S.record.showKeys = want;
+      await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+      document.getElementById('keyPermHint').style.display = 'none';
+    };
+  }
+  document.getElementById('dirText').textContent = S.saveDir;
+  document.getElementById('appText').textContent = S.appPath || '未选择';
+  ipc.version().then((v) => {
+    document.getElementById('verText').textContent = `v${v.app} · Electron ${v.electron} · Chromium ${v.chrome}`;
+  });
+  renderKeys();
+}
+
+function renderKeys() {
+  const tb = document.getElementById('keyTable');
+  tb.innerHTML = '';
+  for (const [k, label] of KEY_LABELS) {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td');
+    td1.textContent = label;
+    const td2 = document.createElement('td');
+    const cap = document.createElement('span');
+    cap.className = 'keycap' + (errors.some((e) => e.key === k) ? ' err' : '');
+    cap.textContent = pretty(S.hotkeys[k] || '未设置');
+    cap.onclick = () => beginCapture(k, cap);
+    td2.appendChild(cap);
+    tr.append(td1, td2);
+    tb.appendChild(tr);
+  }
+}
+
+function pretty(acc) {
+  return acc.replace('Alt', '⌥').replace('Control', '⌃').replace('Shift', '⇧').replace('Command', '⌘').replace(/\+/g, '');
+}
+
+const CODE_KEYS = {
+  Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete',
+  ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+  Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+  Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
+  Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`'
+};
+function codeToKey(code) {
+  if (!code) return null;
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^Numpad[0-9]$/.test(code)) return 'num' + code.slice(6);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+  return CODE_KEYS[code] || null;
+}
+
+function beginCapture(k, cap) {
+  if (capturing) return;
+  capturing = { k, cap };
+  cap.classList.add('rec');
+  cap.textContent = '按下新快捷键…';
+  window.addEventListener('keydown', onCaptureKey, true);
+}
+
+async function onCaptureKey(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === 'Escape') { endCapture(); return; }
+  const mods = [];
+  if (e.altKey) mods.push('Alt');
+  if (e.ctrlKey) mods.push('Control');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Command');
+  // 必须用 e.code：按住 Option 时 e.key 会变成 å/Ω 之类的组合字符，
+  // 存进 accelerator 后 globalShortcut 根本注册不上
+  const k = codeToKey(e.code);
+  if (!k) return;
+  if (!mods.length) return;
+  const acc = [...mods, k].join('+');
+  const target = capturing.k;
+  endCapture();
+  S.hotkeys[target] = acc;
+  await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+  errors = (await ipc.shortcutErrors()) || [];
+  renderKeys();
+}
+
+function endCapture() {
+  if (!capturing) return;
+  capturing.cap.classList.remove('rec');
+  capturing = null;
+  window.removeEventListener('keydown', onCaptureKey, true);
+  renderKeys();
+}
+
+document.querySelectorAll('.tab').forEach((t) => {
+  t.onclick = () => switchTab(t.dataset.tab);
+});
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
+  document.querySelectorAll('.page').forEach((p) => p.classList.toggle('on', p.id === 'page-' + name));
+}
+
+document.getElementById('pickDir').onclick = async () => {
+  const d = await ipc.pickDir();
+  if (!d) return;
+  S.saveDir = d;
+  document.getElementById('dirText').textContent = d;
+  await ipc.setSettings({ saveDir: d });
+};
+document.getElementById('openDir').onclick = () => ipc.reveal(S.saveDir);
+document.getElementById('pickApp').onclick = async () => {
+  const p = await ipc.pickApp();
+  if (!p) return;
+  S.appPath = p;
+  document.getElementById('appText').textContent = p;
+  await ipc.setSettings({ appPath: p });
+};
+document.getElementById('saveNow').onclick = async () => {
+  await ipc.setSettings(JSON.parse(JSON.stringify(S)));
+  const b = document.getElementById('saveNow');
+  b.textContent = '已保存';
+  setTimeout(() => (b.textContent = '应用设置'), 900);
+};
+document.getElementById('resetKeys').onclick = async () => {
+  // 只重置 hotkeys；整份 settings.reset() 会把保存目录、录屏参数一起清空
+  S = await ipc.resetHotkeys();
+  errors = (await ipc.shortcutErrors()) || [];
+  render();
+};
+</script>
+</body>
+</html>

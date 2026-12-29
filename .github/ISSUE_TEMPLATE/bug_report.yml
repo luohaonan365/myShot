@@ -1,0 +1,73 @@
+name: 问题反馈
+description: 报告一个缺陷或异常行为
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请尽量把「怎么复现」写清楚，能附截图/录屏最好。
+        如果问题与屏幕录制权限、签名或安装有关，请先看 README 的「已知限制」与 QUICKSTART。
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 现象
+      description: 发生了什么？期望是什么？
+      placeholder: 按 ⌥A 后遮罩没有出现……
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 按顺序写清每一步，包括按键、鼠标动作和当时的应用状态
+      placeholder: |
+        1. 启动 myShot（/Applications/myShot.app）
+        2. 打开某个网页
+        3. 按 ⌥A
+        4. ……
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: myShot 版本
+      description: 菜单栏「关于 myShot」里可以看到；源码运行请写 git 提交号
+      placeholder: 1.0.0 / 提交 abc1234
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本与芯片
+      placeholder: macOS 15.2 / Apple Silicon
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响的功能
+      multiple: true
+      options:
+        - 区域/窗口/全屏截图
+        - 标注工具
+        - 长截图
+        - 贴图 / 贴图库
+        - OCR / 翻译 / 取色
+        - 录屏 / 录音
+        - 偏好设置与快捷键
+        - 安装、签名、权限
+        - 其它
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志（可选）
+      description: '`~/Library/Application Support/myshot/app.log` 里与本问题相关的几行'
+      render: text

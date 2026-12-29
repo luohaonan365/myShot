@@ -1,0 +1,40 @@
+name: 功能建议
+description: 提一个功能改进点或使用中遇到的问题
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提之前建议先看 README、QUICKSTART 和已有 issue，避免重复。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决什么问题
+      description: 描述使用场景，而不是只写「加一个 XX 按钮」
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的做法
+      description: 请写清实际使用中的入口、现状和期望表现（截图更好）
+    validations:
+      required: false
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 属于哪一块
+      options:
+        - 截图与标注
+        - 长截图
+        - 贴图
+        - OCR / 翻译 / 取色
+        - 录屏 / 录音
+        - 设置与快捷键
+        - 工程与性能
+        - 其它
+    validations:
+      required: true

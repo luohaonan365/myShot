@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>长截图</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; background: transparent; overflow: hidden;
+    font-family: -apple-system, "PingFang SC", sans-serif; user-select: none; -webkit-user-select: none; }
+  #panel {
+    width: 100%; height: 100%; padding: 10px 12px;
+    border-radius: 11px; background: rgba(34, 34, 36, .97);
+    box-shadow: 0 0 0 .5px rgba(255,255,255,.16), 0 14px 36px rgba(0,0,0,.5);
+    backdrop-filter: blur(16px); color: #e9e9e9; display: flex; flex-direction: column;
+    -webkit-app-region: drag;
+  }
+  .top { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #34C759; box-shadow: 0 0 6px rgba(52,199,89,.7); }
+  .title { font-size: 11.5px; font-weight: 600; letter-spacing: .2px; }
+  .stat { margin-left: auto; font-size: 11px; color: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; }
+  /* 数字变化时轻跳一下，滚一下就能看到「确实接上了」 */
+  .stat.bump { animation: bump .28s ease; }
+  @keyframes bump {
+    0% { transform: scale(1); color: #fff; }
+    35% { transform: scale(1.08); color: #7BE495; }
+    100% { transform: scale(1); color: rgba(255,255,255,.62); }
+  }
+  .meta {
+    font-size: 10.5px; color: rgba(255,255,255,.42); line-height: 1.4;
+    font-variant-numeric: tabular-nums; margin-bottom: 3px; min-height: 14px;
+  }
+  .meta b { color: #7BE495; font-weight: 600; }
+  .note {
+    font-size: 10.5px; color: rgba(255,255,255,.48); line-height: 1.4;
+    display: none;
+  }
+  .note.on { display: block; }
+  .note.warn { color: #FFD60A; }
+  .btns { display: flex; gap: 6px; margin-top: 6px; -webkit-app-region: no-drag; }
+  button {
+    flex: 1; height: 25px; border: none; border-radius: 6px; font: inherit; font-size: 11.5px;
+    cursor: default; background: rgba(255,255,255,.12); color: #f0f0f0;
+  }
+  button:hover { background: rgba(255,255,255,.2); }
+  button.primary { background: #0A84FF; color: #fff; }
+  button.primary:hover { background: #2B95FF; }
+  button:disabled { opacity: .38; }
+  button:disabled:hover { background: rgba(255,255,255,.12); }
+</style>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+  <div id="panel">
+    <div class="top">
+      <span class="dot"></span><span class="title">长截图</span>
+      <span class="stat" id="stat">0 帧 · 0 px</span>
+    </div>
+    <div class="meta" id="meta"></div>
+    <div class="note" id="note">滚动页面开始拼接</div>
+    <div class="btns">
+      <button id="auto" title="由程序自动滚动，需要辅助功能授权">自动滚轮</button>
+      <button id="cancel">取消</button>
+      <button id="done" class="primary">完成</button>
+    </div>
+  </div>
+<script>
+const ipc = window.api;
+ipc.onHudInit((d) => update(d));
+ipc.onHudUpdate((d) => update(d));
+let lastH = -1;
+function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+function update(d) {
+  if (!d) return;
+  const frames = d.frames || 0;
+  const height = Math.round(d.height || 0);
+
+  const stat = document.getElementById('stat');
+  stat.textContent = `${frames} 帧 · ${fmt(height)} px`;
+  if (height !== lastH && lastH >= 0) {
+    stat.classList.remove('bump');
+    void stat.offsetWidth;     // 强制重排，让动画能重复触发
+    stat.classList.add('bump');
+  }
+  lastH = height;
+
+  // 第二行：本帧增量 + 跳过计数，让「滚了但没接上」也能看出来
+  const bits = [];
+  if (d.gain > 0) bits.push(`本帧 <b>+${fmt(d.gain)} px</b>`);
+  else if (frames >= 1) bits.push('等待滚动');
+  if (d.skipped > 0) bits.push(`已跳过 ${d.skipped} 帧`);
+  document.getElementById('meta').innerHTML = bits.join(' · ');
+
+  const note = document.getElementById('note');
+  const txt = d.note || (frames < 2 ? '选中区域已就绪，向下滚动页面' : '');
+  note.textContent = txt;
+  note.classList.toggle('on', !!txt);
+  note.classList.toggle('warn', d.level === 'warn');
+
+  // 只有一帧（就是选区本身）时完成没有意义
+  document.getElementById('done').disabled = frames < 2;
+
+  fitHeight();
+}
+
+// 面板高度跟着内容走：没告警时不该留一大块空白
+let fitTimer = null;
+function fitHeight() {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => {
+    const q = (sel) => document.querySelector(sel);
+    const top = q('.top').getBoundingClientRect().height;
+    const meta = document.getElementById('meta').getBoundingClientRect().height;
+    const noteEl = document.getElementById('note');
+    const note = noteEl.classList.contains('on') ? noteEl.getBoundingClientRect().height : 0;
+    const h = Math.round(10 + top + 3 + Math.max(meta, 14) + (note ? 3 + note : 0) + 6 + 25 + 10);
+    ipc.hudResize(Math.min(160, Math.max(84, h)));
+  }, 0);
+}
+
+document.getElementById('auto').onclick = () => {
+  const b = document.getElementById('auto');
+  b.disabled = true;
+  b.textContent = '滚动中…';
+  ipc.scrollAuto(12);
+  setTimeout(() => { b.disabled = false; b.textContent = '自动滚轮'; }, 12000);
+};
+
+document.getElementById('done').onclick = () => {
+  const b = document.getElementById('done');
+  if (b.disabled) return;
+  b.textContent = '保存中…';
+  b.disabled = true;
+  ipc.scrollHudFinish();
+};
+document.getElementById('cancel').onclick = () => ipc.scrollHudCancel();
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') ipc.scrollHudCancel();
+  if (e.key === 'Enter') ipc.scrollHudFinish();
+});
+</script>
+</body>
+</html>

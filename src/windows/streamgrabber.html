@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"><title>streamgrabber</title>  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<script>
+// 常驻屏幕流：长截图高速取帧用。
+// 每次 screencapture 起一个进程要 ~170ms，最快 5fps，滚轮一快就跨过整帧、没有重叠可拼。
+// 这里开一条 getDisplayMedia 常驻流，主进程要哪一帧就从 video 上裁一块，约 60ms/帧。
+let video = null;
+let stream = null;
+
+window.api.onStreamGrabberInit(async () => {
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: true });
+    video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    await video.play();
+    window.api.streamGrabberReady({ width: video.videoWidth, height: video.videoHeight });
+  } catch (e) {
+    window.api.streamGrabberReady(null);
+  }
+});
+
+window.api.onStreamGrabberRequest((req) => {
+  if (!video || !video.videoWidth) { window.api.streamGrabberFrame({ id: req.id, dataURL: null }); return; }
+  try {
+    const kx = video.videoWidth / req.screenW;
+    const ky = video.videoHeight / req.screenH;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(req.w * kx));
+    c.height = Math.max(1, Math.round(req.h * ky));
+    c.getContext('2d').drawImage(
+      video,
+      Math.round(req.x * kx), Math.round(req.y * ky), c.width, c.height,
+      0, 0, c.width, c.height
+    );
+    window.api.streamGrabberFrame({ id: req.id, dataURL: c.toDataURL('image/png'), w: c.width, h: c.height, t: video.currentTime });
+  } catch (e) {
+    window.api.streamGrabberFrame({ id: req.id, dataURL: null });
+  }
+});
+</script>
+</body>
+</html>

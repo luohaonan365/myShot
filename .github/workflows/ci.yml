@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-check:
+    name: 静态自检（node scripts/check.js）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # check.js 只用 Node 内置模块，不启动 Electron、不装依赖：
+      # 语法解析 / preload 与主进程 IPC 通道对齐 / 重复顶层函数 / bin 工具齐全
+      - name: npm test
+        run: npm test
+
+      - name: 校验文档与配置可解析
+        run: |
+          node -e "const fs=require('fs');for (const f of ['package.json']) JSON.parse(fs.readFileSync(f,'utf8'));console.log('package.json ok')"
+          test -f README.md && test -f LICENSE && test -f QUICKSTART.md
+          echo "docs ok"

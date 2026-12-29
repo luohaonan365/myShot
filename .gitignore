@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+*.log
+dist/
+
+# 本地工具/记忆目录，不入库
+.workbuddy/

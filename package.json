@@ -1,0 +1,40 @@
+{
+  "name": "myshot",
+  "version": "1.0.0",
+  "description": "macOS 菜单栏截图与录屏工具 —— 截图 / 标注 / 贴图 / OCR / 取色 / 长截图 / 录屏",
+  "main": "src/main.js",
+  "author": "luohaonan365",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luohaonan365/myShot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/luohaonan365/myShot/issues"
+  },
+  "homepage": "https://github.com/luohaonan365/myShot#readme",
+  "keywords": [
+    "macos",
+    "screenshot",
+    "screen-recorder",
+    "electron",
+    "ocr",
+    "menu-bar"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build": "./scripts/build-app.sh",
+    "build:dmg": "./scripts/make-dmg.sh",
+    "install-app": "./scripts/build-app.sh --install",
+    "test": "node scripts/check.js",
+    "probe": "electron . --probe"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11"
+  },
+  "productName": "myShot"
+}

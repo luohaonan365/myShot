@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>长截图预览</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden;
+    font: 11px/1.4 -apple-system, "PingFang SC", sans-serif; -webkit-user-select: none; }
+  .panel { position: absolute; inset: 6px; display: flex; flex-direction: column;
+    border-radius: 11px; overflow: hidden;
+    background: rgba(20, 20, 22, .94);
+    box-shadow: 0 0 0 .5px rgba(255,255,255,.16), 0 14px 36px rgba(0,0,0,.52); }
+  .head { height: 26px; flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 0 10px; color: rgba(255,255,255,.66); border-bottom: .5px solid rgba(255,255,255,.10); }
+  .head b { color: rgba(255,255,255,.92); font-weight: 600; flex: none; }
+  .head span { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .head i { font-style: normal; color: rgba(255,255,255,.42); }
+  /* 整图缩略图：等比缩进面板，永远看到完整拼接结果 */
+  .body { position: relative; flex: 1; overflow: hidden; background: rgba(0,0,0,.30);
+    display: flex; align-items: center; justify-content: center; padding: 6px; }
+  img { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none;
+    border-radius: 3px; box-shadow: 0 0 0 .5px rgba(255,255,255,.10), 0 2px 8px rgba(0,0,0,.35); }
+  .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,.38); font-size: 11px; text-align: center; padding: 0 16px; }
+  .pct { position: absolute; right: 8px; bottom: 6px; padding: 1px 5px; border-radius: 4px;
+    background: rgba(0,0,0,.55); color: rgba(255,255,255,.78); font-size: 9.5px;
+    font-variant-numeric: tabular-nums; display: none; }
+</style>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<div class="panel">
+  <div class="head"><b>长截图预览</b><i>整图</i><span id="dim">等待滚动</span></div>
+  <div class="body">
+    <img id="img" alt="">
+    <div class="pct" id="pct"></div>
+    <div class="empty" id="empty">开始滚动后<br>这里实时显示拼接结果</div>
+  </div>
+</div>
+<script>
+  const ipc = window.api;
+  const img = document.getElementById('img');
+  const dim = document.getElementById('dim');
+  const empty = document.getElementById('empty');
+  const pct = document.getElementById('pct');
+
+  ipc.onPreviewInit((d) => {
+    if (d && d.w) dim.textContent = '选区 ' + d.w + ' × ' + d.h;
+  });
+
+  ipc.onPreviewUpdate((d) => {
+    if (!d) return;
+    if (d.url) {
+      img.src = d.url;
+      img.style.display = 'block';
+      empty.style.display = 'none';
+    }
+    if (d.h) dim.textContent = d.w + ' × ' + d.h + ' · ' + (d.frames || 0) + ' 帧';
+    // 缩略图相对原图的显示比例（按 CSS 尺寸算）
+    if (d.tw && d.w) {
+      const r = Math.round((d.tw / 2) / d.w * 100);
+      pct.textContent = '整图 ' + r + '%';
+      pct.style.display = 'block';
+    }
+  });
+</script>
+</body>
+</html>

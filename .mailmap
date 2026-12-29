@@ -1,0 +1,14 @@
+# 提交署名对照
+
+历史提交里出现过多种本地身份，现统一为 GitHub 账号：
+
+    luohaonan365 <31608871+luohaonan365@users.noreply.github.com>
+
+旧身份与新身份的对应关系如下，`git log`、`git shortlog` 等命令会按本文件自动归并显示。
+
+    luohaonan365 <31608871+luohaonan365@users.noreply.github.com>  luohaonan <luohaonan@local>
+    luohaonan365 <31608871+luohaonan365@users.noreply.github.com>  luohaonan <luohaonan@users.noreply.github.com>
+    luohaonan365 <31608871+luohaonan365@users.noreply.github.com>  myShot <dev@myshot.local>
+    luohaonan365 <31608871+luohaonan365@users.noreply.github.com>  myShot Dev <dev@myshot.local>
+    luohaonan365 <31608871+luohaonan365@users.noreply.github.com>  myShot dev <dev@local>
+    luohaonan365 <31608871+luohaonan365@users.noreply.github.com>  research-bot <research@local>

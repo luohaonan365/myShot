@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>recorder</title>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<script>
+/* 隐藏录制器：视频走 canvas 裁剪 + MediaRecorder；录音走 PCM → WAV */
+const ipc = window.api;
+
+let cfg = null;
+let video = null;
+let stream = null;
+let recorder = null;
+let timer = null;
+let audioCtx = null;
+let micStream = null;
+let processor = null;
+let wavStarted = false;
+let paused = false;
+let cursor = null;
+let clickedAt = 0;
+let clickDown = false;
+let canvas = null;
+let ctx = null;
+let cameraStream = null;
+let cameraVideo = null;
+let cameraReady = false;
+let cameraEnabled = false;
+let cameraStarting = false;
+let cameraCfg = {};
+
+function resetClick() {
+  clickedAt = 0;
+  clickDown = false;
+}
+
+ipc.onRecorderInit(async (data) => {
+  cfg = data;
+  cameraCfg = (data && data.camera) || {};
+  cameraEnabled = cameraCfg.enabled === true;
+  try {
+    if (data.mode === 'audio') await startAudio();
+    else await startVideo();
+  } catch (e) {
+    ipc.recorderEvent({ type: 'error', message: String(e && e.message ? e.message : e) });
+  }
+});
+
+function cursorInRegion(p) {
+  return !!cfg && !!p && p.x >= cfg.region.x && p.y >= cfg.region.y &&
+    p.x <= cfg.region.x + cfg.region.w && p.y <= cfg.region.y + cfg.region.h;
+}
+
+ipc.onRecorderCursor((p) => {
+  const wasDown = !!(cursor && cursor.down);
+  cursor = p;
+  if (p && p.down && !wasDown) {
+    // 选区外的按下不记，避免「外面点一下、移进来才出现圆环」
+    clickDown = cursorInRegion(p);
+    clickedAt = clickDown ? performance.now() : 0;
+  }
+  if (p && !p.down && wasDown) {
+    if (clickDown) clickedAt = performance.now();
+    clickDown = false;
+  }
+});
+ipc.onRecorderCamera((d) => {
+  const on = !!(d && d.enabled);
+  if (d && d.camera) cameraCfg = d.camera;
+  cameraEnabled = on;
+  if (on) startCamera();
+  else stopCamera();
+});
+ipc.onRecorderStop(() => stop());
+ipc.onRecorderCancel(() => {
+  cleanup();
+  ipc.recorderEvent({ type: 'done' });
+});
+ipc.onRecorderPause(() => {
+  paused = true;
+  resetClick();
+  if (cursor) cursor = { ...cursor, down: false };
+  if (recorder && recorder.state === 'recording') recorder.pause();
+  if (audioCtx) audioCtx.suspend();
+  ipc.recorderEvent({ type: 'paused' });
+});
+ipc.onRecorderResume(() => {
+  paused = false;
+  if (recorder && recorder.state === 'paused') recorder.resume();
+  if (audioCtx) audioCtx.resume();
+  ipc.recorderEvent({ type: 'resumed' });
+});
+// 磁盘写不进去时的背压：暂停/恢复 MediaRecorder，避免分片堆在主进程内存里
+let bpPaused = false;
+ipc.onRecorderBackpressure((p) => {
+  if (!recorder) return;
+  try {
+    if (p && p.paused) {
+      if (recorder.state === 'recording') { recorder.pause(); bpPaused = true; }
+    } else if (bpPaused) {
+      bpPaused = false;
+      if (!paused && recorder.state === 'paused') recorder.resume();
+    }
+  } catch (_) {}
+});
+
+/* ------------------------------ 视频 ------------------------------ */
+async function startVideo() {
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: {
+      mandatory: {
+        chromeMediaSource: 'desktop',
+        chromeMediaSourceId: cfg.sourceId,
+        maxWidth: Math.round(cfg.displayBounds.width * cfg.scaleFactor),
+        maxHeight: Math.round(cfg.displayBounds.height * cfg.scaleFactor)
+      }
+    }
+  });
+
+  video = document.createElement('video');
+  video.srcObject = stream;
+  video.muted = true;
+  await video.play();
+  await new Promise((r) => setTimeout(r, 200));
+
+  const kx = video.videoWidth / cfg.displayBounds.width;
+  const ky = video.videoHeight / cfg.displayBounds.height;
+  // 源区域（设备像素）与输出画布尺寸分开：scale < 1 时按比例缩小出图，
+  // 这样 4K 屏录 1080p 区域不会硬塞一个 4K 视频流
+  const srcW = Math.max(2, Math.round(cfg.region.w * kx));
+  const srcH = Math.max(2, Math.round(cfg.region.h * ky));
+  const sc = Math.min(1, Math.max(0.25, Number(cfg.scale) || 1));
+  canvas = document.createElement('canvas');
+  canvas.width = Math.max(2, Math.round(srcW * sc));
+  canvas.height = Math.max(2, Math.round(srcH * sc));
+  // 保证偶数尺寸，编码器更友好
+  canvas.width -= canvas.width % 2;
+  canvas.height -= canvas.height % 2;
+  ctx = canvas.getContext('2d');
+  const kxOut = canvas.width / srcW;
+  const kyOut = canvas.height / srcH;
+
+  const draw = () => {
+    ctx.drawImage(
+      video,
+      Math.round(cfg.region.x * kx), Math.round(cfg.region.y * ky), srcW, srcH,
+      0, 0, canvas.width, canvas.height
+    );
+    // 光标高亮（烧录进画面）
+    if (cfg.showCursor && cursor) {
+      const cx = (cursor.x - cfg.region.x) * kx * kxOut;
+      const cy = (cursor.y - cfg.region.y) * ky * kyOut;
+      if (cx > -20 && cy > -20 && cx < canvas.width + 20 && cy < canvas.height + 20) {
+        const rr = Math.max(8, Math.round(14 * kx * kxOut));
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,214,10,0.22)';
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.5, kx * kxOut * 1.4);
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(1.5, kx * 1.6), 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    // 点击涟漪：按下时 14→26px 展开，松开后 250ms 淡出；只画在选区内
+    if (cfg.showClick !== false && !paused && cursor) {
+      const cx = (cursor.x - cfg.region.x) * kx * kxOut;
+      const cy = (cursor.y - cfg.region.y) * ky * kyOut;
+      if (cx >= 0 && cy >= 0 && cx <= canvas.width && cy <= canvas.height) {
+        const age = performance.now() - clickedAt;
+        if (clickedAt && (clickDown || age < 250)) {
+          const grow = Math.min(1, age / 180);
+          const baseR = clickDown ? 14 + 12 * grow : 26;
+          const rr = Math.max(8, Math.round(baseR * kx * kxOut));
+          const alpha = clickDown ? 1 : Math.max(0, 1 - age / 250);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255,214,10,0.18)';
+          ctx.fill();
+          ctx.lineWidth = Math.max(2, kx * kxOut * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+    drawCamera();
+  };
+  draw();
+  ipc.recorderEvent({ type: 'meta', width: canvas.width, height: canvas.height, fps: cfg.fps });
+  const interval = Math.max(15, Math.round(1000 / (cfg.fps || 30)));
+  timer = setInterval(draw, interval);
+  if (cameraEnabled) startCamera();
+
+  const canvasStream = canvas.captureStream(cfg.fps || 30);
+
+  // 音频来源混流：麦克风 / 系统声音（虚拟声卡）/ 两者
+  const audioSources = await openAudioSources(cfg);
+  if (audioSources.length) {
+    try {
+      audioCtx = new AudioContext();
+      const dest = audioCtx.createMediaStreamDestination();
+      for (const st of audioSources) audioCtx.createMediaStreamSource(st).connect(dest);
+      dest.stream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
+    } catch (e) {
+      console.warn('[recorder] 混流失败，继续无音频录制', e.message);
+    }
+  }
+
+  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9'
+    : (MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm');
+
+  const baseBitrate = cfg.bitrate || 8000000;
+  const q = Math.min(1, Math.max(0.2, Number(cfg.quality) || 1));
+  recorder = new MediaRecorder(canvasStream, {
+    mimeType: mime,
+    // 质量档位与缩放都会影响码率：0.5 倍分辨率再叠加低质量，文件能小一个数量级
+    videoBitsPerSecond: Math.round(baseBitrate * q * (sc < 1 ? sc * sc : 1))
+  });
+
+  recorder.ondataavailable = async (ev) => {
+    if (!ev.data || !ev.data.size) return;
+    const buf = await ev.data.arrayBuffer();
+    ipc.recordChunk(new Uint8Array(buf));
+  };
+  recorder.onerror = (e) => ipc.recorderEvent({ type: 'error', message: String(e.error || '录制错误') });
+  recorder.onstop = async () => {
+    try {
+      if (recorder.ondataavailable) await new Promise((r) => setTimeout(r, 120));
+    } catch (_) {}
+    cleanup();
+    ipc.recorderEvent({ type: 'done' });
+  };
+
+  recorder.start(1000);
+  ipc.recorderEvent({ type: 'started' });
+}
+
+/* ------------------------------ 摄像头浮层 ------------------------------ */
+async function startCamera() {
+  if (!cameraEnabled || cameraStream || cameraStarting) return false;
+  cameraStarting = true;
+  try {
+    const videoConstraints = cameraCfg.deviceId
+      ? { deviceId: { exact: cameraCfg.deviceId } }
+      : { width: { ideal: 1280 }, height: { ideal: 720 } };
+    const st = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: videoConstraints
+    });
+    // 等待权限期间用户可能已经关掉开关
+    if (!cameraEnabled) {
+      st.getTracks().forEach((t) => t.stop());
+      return false;
+    }
+    const v = document.createElement('video');
+    v.srcObject = st;
+    v.muted = true;
+    v.playsInline = true;
+    await v.play();
+    cameraStream = st;
+    cameraVideo = v;
+    cameraReady = true;
+    ipc.recorderEvent({ type: 'camera', enabled: true });
+    return true;
+  } catch (e) {
+    cameraReady = false;
+    cameraStream = null;
+    cameraVideo = null;
+    cameraEnabled = false;
+    const msg = String((e && e.message) || e);
+    console.warn('[recorder] 摄像头不可用，继续录制', msg);
+    ipc.recorderEvent({ type: 'camera', enabled: false, error: msg });
+    return false;
+  } finally {
+    cameraStarting = false;
+  }
+}
+
+function stopCamera() {
+  cameraReady = false;
+  cameraVideo = null;
+  if (cameraStream) {
+    cameraStream.getTracks().forEach((t) => t.stop());
+    cameraStream = null;
+  }
+}
+
+function roundRectPath(c, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  c.beginPath();
+  c.moveTo(x + rr, y);
+  c.lineTo(x + w - rr, y);
+  c.quadraticCurveTo(x + w, y, x + w, y + rr);
+  c.lineTo(x + w, y + h - rr);
+  c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  c.lineTo(x + rr, y + h);
+  c.quadraticCurveTo(x, y + h, x, y + h - rr);
+  c.lineTo(x, y + rr);
+  c.quadraticCurveTo(x, y, x + rr, y);
+  c.closePath();
+}
+
+// 摄像头画在桌面画面之上、光标/涟漪之后，保证录进 canvas 的每一帧都带浮层。
+function drawCamera() {
+  if (!cameraEnabled || !cameraReady || !cameraVideo || !cameraVideo.videoWidth) return;
+  const size = Math.max(0.08, Math.min(0.45, Number(cameraCfg.size) || 0.22));
+  const d = Math.max(24, Math.round(Math.min(canvas.width, canvas.height) * size));
+  const margin = Math.round(Math.max(8, d * 0.08));
+  const cx = canvas.width - margin - d / 2;
+  const cy = canvas.height - margin - d / 2;
+  const r = cameraCfg.corner === 'rounded' ? d * 0.28 : d / 2;
+  const border = Math.max(2, Math.round(d * 0.014));
+  const inner = Math.max(2, d - border * 2);
+
+  ctx.save();
+  // 白边 + 阴影：先铺一层白色圆/圆角，再在内部裁出摄像头画面
+  ctx.shadowColor = 'rgba(0,0,0,.45)';
+  ctx.shadowBlur = Math.max(6, d * 0.09);
+  ctx.shadowOffsetY = Math.max(2, d * 0.03);
+  roundRectPath(ctx, cx - d / 2, cy - d / 2, d, d, r);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  roundRectPath(ctx, cx - inner / 2, cy - inner / 2, inner, inner, Math.max(0, r - border));
+  ctx.clip();
+  const vw = cameraVideo.videoWidth;
+  const vh = cameraVideo.videoHeight;
+  const side = Math.min(vw, vh);
+  const sx = (vw - side) / 2;
+  const sy = (vh - side) / 2;
+  if (cameraCfg.mirror !== false) {
+    ctx.translate(cx, cy);
+    ctx.scale(-1, 1);
+    ctx.drawImage(cameraVideo, sx, sy, side, side, -inner / 2, -inner / 2, inner, inner);
+  } else {
+    ctx.drawImage(cameraVideo, sx, sy, side, side, cx - inner / 2, cy - inner / 2, inner, inner);
+  }
+  ctx.restore();
+}
+
+/* ---------------------- 音频来源（麦克风 / 系统声音） ---------------------- */
+// 系统声音在 macOS 上必须走虚拟声卡（BlackHole / Loopback / Soundflower），
+// 没有就只能录麦克风，这里做一次探测并如实回报给主进程。
+const LOOPBACK_RE = /blackhole|loopback|soundflower|existential audio/i;
+
+function probeMicPermission(timeoutMs) {
+  let timer = null;
+  const attempt = navigator.mediaDevices.getUserMedia({ audio: true }).then((st) => {
+    st.getTracks().forEach((t) => t.stop());   // 超时后迟到的流也在这里关掉
+    return true;
+  }).catch(() => false);
+  const timeout = new Promise((r) => { timer = setTimeout(() => r('timeout'), timeoutMs); });
+  return Promise.race([attempt, timeout]).then((r) => {
+    clearTimeout(timer);
+    return r === true;
+  });
+}
+
+async function openAudioSources(cfg) {
+  const out = [];
+  const names = [];
+  let permissionOk = false;
+  // 两个来源都没要就别去碰麦克风，免得平白弹一次权限框
+  if (!cfg.mic && !cfg.systemAudio) return out;
+
+  // 权限已经被拒的话别再等一次失败（TCC 面板的失败要 1~2 秒，会拖慢开录）
+  let denied = false;
+  try {
+    const st = await navigator.permissions.query({ name: 'microphone' });
+    denied = st.state === 'denied';
+  } catch (_) { /* 老版本不支持这个 name，忽略 */ }
+
+  if (!denied) {
+    // 权限探测给个上限：TCC 弹窗/失败可能拖 1~2 秒，
+    // 超过就直接当没权限，绝不拖慢开录
+    permissionOk = await probeMicPermission(800);
+    if (!permissionOk) console.warn('[recorder] 麦克风权限不可用或被跳过');
+  }
+
+  if (cfg.mic && permissionOk) {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({
+        audio: cfg.micDeviceId ? { deviceId: { exact: cfg.micDeviceId } } : true
+      });
+      out.push(st); names.push('麦克风');
+      micStream = st;
+    } catch (e) { console.warn('[recorder] 麦克风打开失败', e.message); }
+  }
+
+  if (cfg.systemAudio) {
+    try {
+      if (!permissionOk) {
+        // 权限没给，连设备标签都读不到，按"没装虚拟声卡"如实回报
+        names.push('未找到虚拟声卡');
+      } else {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const loop = devices.find((d) => d.kind === 'audioinput' && LOOPBACK_RE.test(d.label || ''));
+      if (loop) {
+        const st = await navigator.mediaDevices.getUserMedia({
+          audio: { deviceId: { exact: loop.deviceId } }
+        });
+        out.push(st); names.push(loop.label || '系统声音');
+      } else {
+        names.push('未找到虚拟声卡');
+      }
+      }
+    } catch (e) { console.warn('[recorder] 系统声音打开失败', e.message); names.push('未找到虚拟声卡'); }
+  }
+
+  ipc.recorderEvent({ type: 'audio', sources: names, wantSystem: !!cfg.systemAudio });
+  return out;
+}
+
+/* ------------------------------ 录音 ------------------------------ */
+async function startAudio() {
+  const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+  micStream = st;
+  audioCtx = new AudioContext();
+  const src = audioCtx.createMediaStreamSource(micStream);
+  const sampleRate = audioCtx.sampleRate;
+  const channels = 1;
+  const bufferSize = 4096;
+
+  // WAV 头（16bit PCM），先占位，结束时由主进程回填长度
+  const header = wavHeader(sampleRate, channels, 0);
+  ipc.recordChunk(new Uint8Array(header));
+  wavStarted = true;
+
+  processor = audioCtx.createScriptProcessor(bufferSize, 1, 1);
+  processor.onaudioprocess = (e) => {
+    if (paused) return;
+    const input = e.inputBuffer.getChannelData(0);
+    const pcm = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i++) {
+      const s = Math.max(-1, Math.min(1, input[i]));
+      pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    ipc.recordChunk(new Uint8Array(pcm.buffer));
+  };
+  src.connect(processor);
+  const silent = audioCtx.createGain();
+  silent.gain.value = 0;
+  processor.connect(silent);
+  silent.connect(audioCtx.destination);
+
+  ipc.recorderEvent({ type: 'started' });
+}
+
+function wavHeader(sampleRate, channels, dataLen) {
+  const buf = new ArrayBuffer(44);
+  const v = new DataView(buf);
+  const str = (offset, s) => { for (let i = 0; i < s.length; i++) v.setUint8(offset + i, s.charCodeAt(i)); };
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + dataLen, true);
+  str(8, 'WAVE');
+  str(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, channels, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * channels * 2, true);
+  v.setUint16(32, channels * 2, true);
+  v.setUint16(34, 16, true);
+  str(36, 'data');
+  v.setUint32(40, dataLen, true);
+  return buf;
+}
+
+/* ------------------------------ 收尾 ------------------------------ */
+async function stop() {
+  if (cfg && cfg.mode === 'audio') {
+    try { processor && processor.disconnect(); } catch (_) {}
+    try { audioCtx && (await audioCtx.close()); } catch (_) {}
+    cleanup();
+    ipc.recorderEvent({ type: 'done' });
+    return;
+  }
+  if (recorder && recorder.state !== 'inactive') {
+    recorder.stop();
+  } else {
+    cleanup();
+    ipc.recorderEvent({ type: 'done' });
+  }
+}
+
+function cleanup() {
+  resetClick();
+  cursor = null;
+  if (timer) { clearInterval(timer); timer = null; }
+  try { recorder && recorder.state !== 'inactive' && recorder.stop(); } catch (_) {}
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  stopCamera();
+  if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+  if (audioCtx) { try { audioCtx.close(); } catch (_) {} audioCtx = null; }
+}
+</script>
+</body>
+</html>

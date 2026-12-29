@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
+<title>延时截图</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; background:transparent; overflow:hidden;
+    font-family:-apple-system,"PingFang SC",sans-serif; -webkit-app-region: drag; }
+  #box { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    border-radius:14px; background:rgba(28,28,30,.92); box-shadow:0 0 0 .5px rgba(255,255,255,.16), 0 18px 44px rgba(0,0,0,.45);
+    color:#fff; backdrop-filter:blur(14px); }
+  #n { font-size:48px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1; }
+  #t { margin-top:8px; font-size:12px; color:rgba(255,255,255,.6); letter-spacing:.3px; }
+</style>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+  <div id="box"><div id="n">3</div><div id="t">秒后开始截图</div></div>
+<script>
+let left = 3;
+window.api.onCountdownInit(({ seconds }) => { left = seconds; paint(); });
+window.api.onCountdownTick(() => { left = Math.max(0, left - 1); paint(); });
+function paint() { document.getElementById('n').textContent = left > 0 ? left : '·'; }
+paint();
+</script>
+</body>
+</html>

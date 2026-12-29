@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用手册
+    url: https://github.com/luohaonan365/myShot/blob/master/QUICKSTART.md
+    about: 授权、快捷键冲突、常见问题先看这里
